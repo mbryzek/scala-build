@@ -52,36 +52,21 @@ object TestDatabasePlugin extends AutoPlugin {
     */
   val ShardTag: Tags.Tag = Tags.Tag("test-shard")
 
-  /** How many shards a sharded subproject gets in this build. Read once: the runner exports it to
-    * the build, and it does not change underneath one.
+  /** How many shards a sharded subproject gets in this build, and how many run at once
+    * ([[TestShards.count]]). Printed once, so a build log says what it ran.
     */
-  lazy val shardCount: Int = TestShards.count(sys.env, logicalCores)
-
-  /** The most shards this build runs at once while the machine has room ([[TestShards.ceiling]]).
-    * Printed once, so a build log says what it was allowed.
-    */
-  lazy val shardCeiling: Int = {
-    val ceiling = TestShards.ceiling(sys.env, logicalCores, shardCount)
-    println(
-      s"ci-shards: floor $shardCount, ceiling $ceiling while the one-minute load is under " +
-        s"${logicalCores * TestShards.LoadShare}"
-    )
-    ceiling
+  lazy val shardCount: Int = {
+    val count = TestShards.count(logicalCores)
+    println(s"ci-shards: $count at once, from $logicalCores logical cores")
+    count
   }
 
   private def logicalCores: Int = java.lang.Runtime.getRuntime.availableProcessors
 
   /** Whether one more shard may start, `running` counting it: what `concurrentRestrictions` in
-    * build.sbt asks, every time it considers starting one ([[TestShards.admit]]).
+    * build.sbt asks, every time it considers starting one. Up to [[shardCount]].
     */
-  def admitShard(running: Int): Boolean =
-    running <= shardCount || TestShards.admit(
-      running,
-      shardCount,
-      shardCeiling,
-      java.lang.management.ManagementFactory.getOperatingSystemMXBean.getSystemLoadAverage,
-      logicalCores
-    )
+  def admitShard(running: Int): Boolean = running <= shardCount
 
   /** Names the shard in its own JVM, which `testkit.ShardReport` prints its cost under. */
   val ShardEnvVar: String = "DEV_TEST_SHARD"
@@ -103,7 +88,7 @@ object TestDatabasePlugin extends AutoPlugin {
     occupied(tests.map(_.name), timings)
 
   private def occupied(names: Seq[String], timings: Map[String, Double]): Seq[(Int, Vector[String])] = {
-    val shards = TestShards.shardsFor(names, timings, shardCount, shardCeiling)
+    val shards = TestShards.shardsFor(names, timings, shardCount)
     TestShards.assign(names, timings, shards).zipWithIndex.collect {
       case (placed, shard) if placed.nonEmpty => shard -> placed
     }
