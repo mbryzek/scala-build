@@ -14,17 +14,12 @@ class TestShardsSpec extends AnyFunSpec with Matchers {
 
   describe("count") {
 
-    it("takes CI_BUILD_SHARDS when the runner exports a positive integer") {
-      TestShards.count(Map("CI_BUILD_SHARDS" -> "6"), logicalCores = 10) mustBe 6
-      TestShards.count(Map("CI_BUILD_SHARDS" -> " 8 "), logicalCores = 10) mustBe 8
-    }
-
-    it("is max(2, logical cores / 3) when it is unset or unreadable") {
-      TestShards.count(Map.empty, logicalCores = 18) mustBe 6
-      TestShards.count(Map.empty, logicalCores = 4) mustBe 2
-      TestShards.count(Map("CI_BUILD_SHARDS" -> ""), logicalCores = 10) mustBe 3
-      TestShards.count(Map("CI_BUILD_SHARDS" -> "0"), logicalCores = 10) mustBe 3
-      TestShards.count(Map("CI_BUILD_SHARDS" -> "six"), logicalCores = 10) mustBe 3
+    it("is a third of the logical cores, and at least 2") {
+      TestShards.count(logicalCores = 18) mustBe 6
+      TestShards.count(logicalCores = 16) mustBe 5
+      TestShards.count(logicalCores = 10) mustBe 3
+      TestShards.count(logicalCores = 4) mustBe 2
+      TestShards.count(logicalCores = 1) mustBe 2
     }
   }
 
@@ -63,61 +58,27 @@ class TestShardsSpec extends AnyFunSpec with Matchers {
     }
   }
 
-  describe("ceiling") {
-    it("takes CI_BUILD_SHARDS_MAX when the runner exports a positive integer") {
-      TestShards.ceiling(Map("CI_BUILD_SHARDS_MAX" -> "8"), logicalCores = 18, floor = 2) mustBe 8
-    }
-
-    it("is a third of the logical cores otherwise") {
-      TestShards.ceiling(Map.empty, logicalCores = 18, floor = 2) mustBe 6
-      TestShards.ceiling(Map("CI_BUILD_SHARDS_MAX" -> "lots"), logicalCores = 18, floor = 2) mustBe 6
-    }
-
-    it("is never below the floor the runner budgeted") {
-      TestShards.ceiling(Map.empty, logicalCores = 18, floor = 8) mustBe 8
-      TestShards.ceiling(Map("CI_BUILD_SHARDS_MAX" -> "1"), logicalCores = 18, floor = 2) mustBe 2
-    }
-  }
-
-  describe("admit") {
-    it("always admits up to the floor, however loaded the machine") {
-      TestShards.admit(running = 2, floor = 2, ceiling = 6, load = 40.0, logicalCores = 18) mustBe true
-      TestShards.admit(running = 2, floor = 2, ceiling = 6, load = -1.0, logicalCores = 18) mustBe true
-    }
-
-    it("admits past the floor up to the ceiling while the load is under half the cores") {
-      TestShards.admit(running = 3, floor = 2, ceiling = 6, load = 4.0, logicalCores = 18) mustBe true
-      TestShards.admit(running = 6, floor = 2, ceiling = 6, load = 8.9, logicalCores = 18) mustBe true
-      TestShards.admit(running = 7, floor = 2, ceiling = 6, load = 0.0, logicalCores = 18) mustBe false
-    }
-
-    it("admits nothing past the floor on a busy machine, or one whose load it cannot read") {
-      TestShards.admit(running = 3, floor = 2, ceiling = 6, load = 9.0, logicalCores = 18) mustBe false
-      TestShards.admit(running = 3, floor = 2, ceiling = 6, load = -1.0, logicalCores = 18) mustBe false
-    }
-  }
-
   describe("shardsFor") {
-    it("is the floor when nothing is measured, so placement hashes as it did") {
-      TestShards.shardsFor(suites, Map.empty, floor = 2, ceiling = 6) mustBe 2
+    it("is the build's count when nothing is measured, so placement hashes as it did") {
+      TestShards.shardsFor(suites, Map.empty, shards = 6) mustBe 6
     }
 
-    it("is one shard per minute of measured time, between one and the ceiling") {
+    it("is one shard per minute of measured time, between one and the build's count") {
       val timings = suites.map(_ -> 10.0).toMap // 400 seconds
-      TestShards.shardsFor(suites, timings, floor = 2, ceiling = 6) mustBe 6
-      TestShards.shardsFor(suites.take(13), timings, floor = 2, ceiling = 6) mustBe 3
-      TestShards.shardsFor(suites.take(2), timings, floor = 2, ceiling = 6) mustBe 1
+      TestShards.shardsFor(suites, timings, shards = 6) mustBe 6
+      TestShards.shardsFor(suites.take(13), timings, shards = 6) mustBe 3
+      TestShards.shardsFor(suites.take(2), timings, shards = 6) mustBe 1
     }
 
     it("weights a suite the file does not list at the file's median") {
       val timings = Map("a.A" -> 50.0, "a.B" -> 30.0, "a.C" -> 1.0)
-      TestShards.shardsFor(Seq("a.A", "a.New"), timings, floor = 2, ceiling = 6) mustBe 2
-      TestShards.shardsFor(Seq("a.C"), timings, floor = 2, ceiling = 6) mustBe 1
+      TestShards.shardsFor(Seq("a.A", "a.New"), timings, shards = 6) mustBe 2
+      TestShards.shardsFor(Seq("a.C"), timings, shards = 6) mustBe 1
     }
 
     it("weighs every suite at least one second, so a subproject of zeros still sizes by count") {
       val zeros = (1 to 130).map(i => s"a.Z$i")
-      TestShards.shardsFor(zeros, zeros.map(_ -> 0.0).toMap, floor = 2, ceiling = 6) mustBe 3
+      TestShards.shardsFor(zeros, zeros.map(_ -> 0.0).toMap, shards = 6) mustBe 3
     }
   }
 

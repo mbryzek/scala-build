@@ -36,9 +36,6 @@ import java.util.zip.CRC32
   */
 object TestShards {
 
-  /** What the runner exports to every build: its cores and memory over its build slots. */
-  val CountEnvVar: String = "CI_BUILD_SHARDS"
-
   /** The fetched shard timings a build hands its planner and its shards: a file outside the checkout. */
   val TimingsEnvVar: String = "CI_SHARD_TIMINGS"
 
@@ -59,68 +56,35 @@ object TestShards {
   def startSeconds(timings: Map[String, Double]): Map[String, Double] =
     timings.collect { case (name, s) if name.startsWith(StartPrefix) => name.stripPrefix(StartPrefix) -> s }
 
-  /** `CI_BUILD_SHARDS` when it is a positive integer, otherwise `max(2, logical cores / 3)`: the
-    * runner formula with three build slots and memory not binding, which is what an interactive
-    * run, or a runner predating the export, has no better figure than.
+  /** How many shards a build runs at once and splits a subproject into: a third of the logical cores, and at
+    * least 2. The build's own figure, the same whoever runs it: the fleet sets no shard count, and the
+    * build's recorded memory peak and the machine's room decide what else runs beside it (design
+    * DES-146480, "What a build's test parallelism becomes").
     */
-  def count(env: Map[String, String], logicalCores: Int): Int =
-    env.get(CountEnvVar).map(_.trim).flatMap(parsePositive).getOrElse(math.max(2, logicalCores / 3))
-
-  /** What a runner may export to set [[ceiling]] itself. */
-  val CeilingEnvVar: String = "CI_BUILD_SHARDS_MAX"
-
-  /** The most shards a build runs AT ONCE while the machine has room for them: `CI_BUILD_SHARDS_MAX`
-    * when it is a positive integer, otherwise a third of the logical cores, and never below `floor`.
-    *
-    * [[count]] is the runner's budget for one build when every slot is building, so on a session
-    * machine sized for eight builds at once it is 2 — and a build on an otherwise idle machine ran two
-    * suites at a time with most of the cores asleep (ISS-25548). The shards past the floor are what
-    * [[admit]] hands out while the load says nobody else is using them.
-    */
-  def ceiling(env: Map[String, String], logicalCores: Int, floor: Int): Int =
-    math.max(floor, env.get(CeilingEnvVar).map(_.trim).flatMap(parsePositive).getOrElse(logicalCores / 3))
-
-  /** The share of the logical cores the one-minute load average must stay under for a shard past the
-    * floor to start.
-    */
-  val LoadShare: Double = 0.5
-
-  /** Whether a shard may start when `running` shards, itself included, would then be running.
-    *
-    * Up to `floor` always: that is what the runner budgeted for this build. Past it, up to `ceiling`,
-    * only while the one-minute load average is under [[LoadShare]] of the logical cores. A load the
-    * JVM cannot read is negative and admits nothing past the floor. sbt asks again whenever a task
-    * finishes, so a shard refused on a busy machine starts as soon as one finishes on a quieter one.
-    */
-  def admit(running: Int, floor: Int, ceiling: Int, load: Double, logicalCores: Int): Boolean =
-    running <= floor || (running <= ceiling && load >= 0 && load < logicalCores * LoadShare)
+  def count(logicalCores: Int): Int = math.max(2, logicalCores / 3)
 
   /** The measured suite seconds one shard is sized to hold. A shard costs a forked Play JVM's boot,
     * so a shard much shorter than this spends a large share of its life starting.
     */
   val ShardSeconds: Double = 60.0
 
-  /** How many shards a subproject's suites are split into.
+  /** How many shards a subproject's suites are split into, at most `shards`.
     *
-    * With no timings, `floor`, each suite placed by its hash, as before timings existed. With timings,
+    * With no timings, `shards`, each suite placed by its hash, as before timings existed. With timings,
     * one shard per [[ShardSeconds]] of the subproject's suites, each weighed by [[weigh]]: its listed
     * seconds, or the median for a suite the file does not list, never under [[MinSuiteSeconds]], between
-    * 1 and `ceiling`. So a subproject whose suites are few and fast is one fork rather than `floor` forks
+    * 1 and `shards`. So a subproject whose suites are few and fast is one fork rather than `shards` forks
     * each booting Play for a handful of suites, a subproject of many suites timed at 0 still spreads (130
-    * of them size to 3 shards), and the largest is split as wide as the build can ever run it, which is
-    * what bounds the slowest shard (ISS-25548).
+    * of them size to 3 shards), and the largest is split as wide as the build runs it, which is what
+    * bounds the slowest shard (ISS-25548).
     */
-  def shardsFor(suites: Seq[String], timings: Map[String, Double], floor: Int, ceiling: Int): Int =
+  def shardsFor(suites: Seq[String], timings: Map[String, Double], shards: Int): Int =
     median(timings) match {
-      case None => floor
+      case None => shards
       case Some(median) =>
         val weight = suites.distinct.map(s => weigh(s, timings, median)).sum
-        math.max(1, math.min(ceiling, math.ceil(weight / ShardSeconds).toInt))
+        math.max(1, math.min(shards, math.ceil(weight / ShardSeconds).toInt))
     }
-
-  private def parsePositive(value: String): Option[Int] =
-    if (value.nonEmpty && value.forall(_.isDigit) && value.length <= 4) Some(value.toInt).filter(_ > 0)
-    else None
 
   /** The suites and their median seconds. Blank lines and `#` lines are skipped; any other line
     * that is not `<suite> <seconds>` refuses the file whole, naming the line, because a placement
