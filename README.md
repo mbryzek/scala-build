@@ -18,10 +18,11 @@ libraryDependencies += "com.bryzek" %% "scala-build-sbt" % "<version>"
 
 That brings, with nothing else to enable:
 
-- `BryzekPins` in every build.sbt: the Jackson 2, Jackson 3 and logback versions, each a security
-  floor. `ThisBuild / dependencyOverrides ++= BryzekPins.jackson2 ++ BryzekPins.logback`
-- `BryzekLibSettings` in every build.sbt: a library's publishing metadata, guava pin,
-  browser-stack exclusions, compiler gate and test reports.
+- `BryzekPins` in every build.sbt: the Jackson 2, Jackson 3, logback and OpenTelemetry API
+  versions, each a security floor. `ThisBuild / dependencyOverrides ++= BryzekPins.jackson2 ++ BryzekPins.logback`
+- `BryzekLibSettings` in every build.sbt: a library's publishing metadata, guava and OpenTelemetry
+  pins, browser-stack exclusions, compiler gate and test reports, and `lz4Exclusion` for a lib's
+  `scalatestplus-play % Test`.
   `BryzekLibSettings.buildSettings("lib-util")`, and `.settings(BryzekLibSettings.rootSettings)`
   on the root project.
 - `CiTestListsPlugin` and `CiTestRerunPlugin` on every project: the `CI_TEST_LISTS` filter on
@@ -90,7 +91,7 @@ package com.bryzek.pins
 class JacksonPinSpec extends JacksonPinSuite
 ```
 
-`JacksonPinSuite`, `Jackson3PinSuite`, `LogbackPinSuite`, and `Jackson3EncoderSuite` for an app
+`JacksonPinSuite`, `Jackson3PinSuite`, `LogbackPinSuite`, `OpenTelemetryPinSuite`, and `Jackson3EncoderSuite` for an app
 whose `conf/logback.xml` names `LogstashEncoder`. Every dependency is `Provided`: a suite runs
 against the versions the consuming build resolves.
 

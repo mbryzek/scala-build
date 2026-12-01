@@ -130,7 +130,8 @@ lazy val testkit = project
       "org.scala-sbt" % "test-interface" % "1.0",
       "net.logstash.logback" % "logstash-logback-encoder" % "9.0",
       "org.playframework" %% "play-json" % "3.0.6"
-    ) ++ BryzekPins.jackson2 ++ BryzekPins.jackson3 ++ BryzekPins.logback).map(_ % Provided),
+    ) ++ BryzekPins.jackson2 ++ BryzekPins.jackson3 ++ BryzekPins.logback ++ BryzekPins.opentelemetry)
+      .map(_ % Provided),
     libraryDependencies ++= Seq(
       // `sbt.ForkMain`, the forked-test agent sbt runs, which `ForkSafeExitAgentSpec` starts as a
       // real subprocess: pinned to the sbt an application runs, the ForkMain its forks get.

@@ -208,4 +208,29 @@ object BryzekPins {
   val rhino: Seq[ModuleID] = Seq(
     "org.mozilla" % "rhino" % rhinoVersion,
   )
+
+  // io.opentelemetry:opentelemetry-api and opentelemetry-context move as a PAIR, at a security floor
+  // two advisories set. Below 1.67.0 parsing a W3C `tracestate` header costs time quadratic in its
+  // length (GHSA-ccrj-gw8r-854m), and below 1.62.0 the W3C baggage propagator allocates without
+  // bound for a large `baggage` header (GHSA-rcgg-9c38-7xpx). Both parsers live in the API artifact;
+  // the API's OSGi manifest imports `io.opentelemetry.context` at `[<its own minor>,2)`, so the
+  // context artifact is stated at the same version rather than left behind.
+  //
+  // In the lib-* builds it reaches the TEST classpath alone, through scalatestplus-play -> selenium
+  // 4.14.1 (selenium-remote-driver, selenium-http), which pins 1.28.0, so an override is the only
+  // thing that moves it; `BryzekLibSettings.buildSettings` applies it. `OpenTelemetryPinSuite`
+  // asserts it against a build's resolution.
+  //
+  // THE CEILING IS THE AGENT, not the advisories: the fleet's OpenTelemetry Java agent supports an
+  // application API at or below the one it embeds and never a newer one (devops
+  // lib/dependencies/denylist.yml), so this value stays at or below it. And it is a floor for the
+  // builds that resolve it transitively, never an override for one that DECLARES a newer API itself
+  // (platform, acumen, playbook and play-core declare their own): applied there, a
+  // `dependencyOverrides` would move them DOWN to it.
+  val opentelemetryVersion = "1.67.0"
+
+  val opentelemetry: Seq[ModuleID] = Seq(
+    "io.opentelemetry" % "opentelemetry-api" % opentelemetryVersion,
+    "io.opentelemetry" % "opentelemetry-context" % opentelemetryVersion,
+  )
 }

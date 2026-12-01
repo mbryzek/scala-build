@@ -4,8 +4,9 @@ import org.scalafmt.sbt.ScalafmtPlugin.autoImport._
 import sbt.Keys._
 import sbt._
 
-/** The build settings every lib-* repository shares: publishing metadata, the guava pin, the
-  * browser-stack exclusions, the compiler gate and the root project's test reporting.
+/** The build settings every lib-* repository shares: publishing metadata, the guava and
+  * OpenTelemetry pins, the browser-stack exclusions, the lz4 exclusion on the test-only Play
+  * stack, the compiler gate and the root project's test reporting.
   *
   * Published in `scala-build-sbt` and reached from a build.sbt as `BryzekLibSettings` through
   * [[BryzekBuildPlugin]]'s `autoImport`. Each build.sbt keeps what is its own -- `name`,
@@ -30,11 +31,12 @@ import sbt._
 object BryzekLibSettings {
 
   /** Build-wide settings: the publishing coordinates and metadata, the local staging directory a
-    * release uploads from, the guava pin and the browser-stack exclusions. Placed at the top level
-    * of build.sbt.
+    * release uploads from, the guava and OpenTelemetry pins and the browser-stack exclusions. Placed at
+    * the top level of build.sbt.
     */
   def buildSettings(repo: String): Seq[Setting[_]] = publishing(repo) ++ Seq(
     ThisBuild / dependencyOverrides += guava,
+    ThisBuild / dependencyOverrides ++= BryzekPins.opentelemetry,
     ThisBuild / excludeDependencies ++= browserStackExclusions
   )
 
@@ -96,6 +98,27 @@ object BryzekLibSettings {
   // writes nothing into the published POM. Drop this pin once the Play version the libs resolve
   // ships a guava at or above 33.7.2 of its own.
   val guava: ModuleID = "com.google.guava" % "guava" % "33.7.2-jre"
+
+  // org.lz4:lz4-java off the test classpath of a lib that reaches Play only through
+  // `scalatestplus-play % Test`. Applied on that one dependency, in each build.sbt:
+  //
+  //   ("org.scalatestplus.play" %% "scalatestplus-play" % "<version>" % Test)
+  //     .excludeAll(BryzekLibSettings.lz4Exclusion)
+  //
+  // It arrives transitively, scalatestplus-play -> play-ws -> play -> pekko-serialization-jackson ->
+  // lz4-java, and nothing on that classpath can call it. Pekko loads an LZ4 codec reflectively only
+  // when pekko.serialization.jackson.compression.algorithm is set to lz4 (it ships `off`, and these
+  // libs have no application.conf to override it), and the JacksonSerializer that would read the
+  // setting is reached only through pekko remoting, clustering or persistence, none of which
+  // resolves there. org.lz4 is dead upstream -- its newest version is a relocation POM, so there is
+  // no version to bump to -- which makes dropping the jar the only way to keep advisories against it
+  // off the build.
+  //
+  // On the dependency rather than build-wide: an `excludeDependencies` writes an <exclusions> block
+  // onto every compile-scope dependency in the published POM, and this one is test scope, so it
+  // reaches no consumer. NOT for a lib with Play on its compile classpath (lib-ai), where the jar is
+  // reachable and is pinned to a fixed version under its relocated coordinate instead. ISS-4734
+  val lz4Exclusion: ExclusionRule = ExclusionRule("org.lz4", "lz4-java")
 
   // Keep the unused browser-automation stack off the test classpath.
   //
